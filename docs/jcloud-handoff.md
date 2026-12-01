@@ -41,6 +41,8 @@ cd /opt/lab-web && git pull --ff-only && bash scripts/jcloud_analytics_summary.s
 
 脚本先用网站现有的配置读取一次汇总，成功后启用独立的 systemd 配置并重启服务，再检查本机后台登录页。看到 `Analytics summary enabled: 1` 后，在浏览器打开官网首页，用 Editor 看统计页并试导出两份 CSV。
 
+新版脚本与后台都用带凭证的 GET 读取同一个函数。若汇总超时，脚本会输出明细表访问和较长的汇总测试结果，便于判断是哪一段出问题。启用前的诊断可另用 `bash scripts/jcloud_analytics_summary.sh --check`，该命令不修改服务配置。
+
 如果想先只上线图片优化，走普通更新流程即可。统计回退用 `bash scripts/jcloud_analytics_summary.sh --disable`，它会撤下这项配置并重启。原有账号、权限、网站内容和日志保持可用。
 
 如需撤下新版登录，在 `/opt/lab-web` 的 root 终端执行：

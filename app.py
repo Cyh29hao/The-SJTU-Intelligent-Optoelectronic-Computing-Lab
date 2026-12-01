@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 from flask import Flask, abort, g, has_request_context, render_template, request, redirect, url_for, send_file, session
 from werkzeug.utils import secure_filename
 from dotenv import load_dotenv
+from analytics_api import ANALYTICS_RPC, ANALYTICS_TIMEOUT, is_analytics_summary
 from display_images import register_display_images
 
 # ==============================================================================
@@ -450,7 +451,7 @@ def _supabase_request(method, table_name, params=None, payload=None, prefer=None
     label = {
         ('POST', 'page_views'): 'view-write',
         ('HEAD', 'resource_opens'): 'article-count',
-        ('POST', 'rpc/opticompt_analytics_summary'): 'analytics-summary',
+        ('GET', ANALYTICS_RPC): 'analytics-summary',
         ('GET', 'page_views'): 'page-rows',
         ('GET', 'resource_opens'): 'resource-rows',
     }.get((method, table_name)) if timing is not None else None
@@ -2434,15 +2435,15 @@ def _read_admin_analytics_summary(now, trend_keys):
     if not SUPABASE_ANALYTICS_SUMMARY_ENABLED or not _supabase_logs_ready():
         return None
     response = _supabase_request(
-        'POST', 'rpc/opticompt_analytics_summary',
-        payload={'reference_time': now.isoformat()}, timeout=4,
+        'GET', ANALYTICS_RPC,
+        params={'reference_time': now.isoformat()}, timeout=ANALYTICS_TIMEOUT,
     )
     if response is None:
         return None
 
     try:
         data = response.json()
-        if data['version'] != 1:
+        if not is_analytics_summary(data):
             return None
         totals = data['page_totals']
         page_view_stats = {key: int(totals[key]) for key in (

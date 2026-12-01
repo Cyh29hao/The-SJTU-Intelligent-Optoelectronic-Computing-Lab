@@ -11,49 +11,19 @@ expected=$'# Managed by scripts/jcloud_analytics_summary.sh\n[Service]\nEnvironm
 site_host=opticompt-lab.sjtu.edu.cn
 mode=--enable
 if (( $# > 0 )); then mode=$1; fi
-[[ $# -le 1 && ( $mode == --enable || $mode == --disable ) ]] ||
-  fail 'Usage: sudo bash scripts/jcloud_analytics_summary.sh [--enable|--disable]'
-[[ $EUID == 0 ]] || fail 'Run as root or with sudo.'
-[[ $(systemctl show -p FragmentPath --value "$service") == /etc/systemd/system/lab-web.service ]] ||
-  fail 'The existing lab-web systemd unit was not found at its expected location.'
+[[ $# -le 1 && ( $mode == --enable || $mode == --disable || $mode == --check ) ]] ||
+  fail 'Usage: sudo bash scripts/jcloud_analytics_summary.sh [--enable|--disable|--check]'
+if [[ $mode != --check ]]; then
+  [[ $EUID == 0 ]] || fail 'Run as root or with sudo.'
+  [[ $(systemctl show -p FragmentPath --value "$service") == /etc/systemd/system/lab-web.service ]] ||
+    fail 'The existing lab-web systemd unit was not found at its expected location.'
+fi
 cd "$root"
 
-if [[ $mode == --enable ]]; then
+if [[ $mode != --disable ]]; then
   [[ -x .venv/bin/python && -f .env ]] || fail 'The site .env or Python virtual environment is missing.'
-  .venv/bin/python - <<'PY'
-from datetime import datetime
-from urllib.parse import urlsplit
-
-import requests
-from dotenv import dotenv_values
-
-config = dotenv_values(".env", interpolate=False)
-enabled = (config.get("SUPABASE_LOGS_ENABLED") or "").strip().lower()
-host = (config.get("SUPABASE_URL") or "").strip().rstrip("/")
-key = (config.get("SUPABASE_SECRET_KEY") or "").strip()
-if enabled not in {"1", "true", "yes", "on"} or urlsplit(host).scheme != "https" or not key:
-    raise SystemExit("Supabase logging is missing or disabled in the site's .env.")
-try:
-    response = requests.post(
-        f"{host}/rest/v1/rpc/opticompt_analytics_summary",
-        headers={"apikey": key, "Authorization": f"Bearer {key}"},
-        json={"reference_time": datetime.now().isoformat()},
-        timeout=4,
-        allow_redirects=False,
-    )
-    if response.status_code == 404:
-        raise SystemExit("Analytics summary was not found. Install the SQL function in Supabase first.")
-    if not response.ok:
-        raise SystemExit(f"Analytics summary probe returned HTTP {response.status_code}. The service was not changed.")
-    summary = response.json()
-    if not isinstance(summary, dict) or summary.get("version") != 1 or not all(
-        name in summary for name in ("page_totals", "pages", "articles", "resources", "trend")
-    ):
-        raise SystemExit("The analytics response is incompatible. Check the installed SQL.")
-except (requests.RequestException, ValueError) as error:
-    raise SystemExit(f"Analytics probe failed: {type(error).__name__}. The service was not changed.")
-print("Supabase analytics summary probe passed.")
-PY
+  .venv/bin/python -m scripts.jcloud_analytics_probe
+  if [[ $mode == --check ]]; then exit 0; fi
 fi
 
 [[ ! -L $override_dir && ! -L $override ]] || fail 'Check the symbolic link at the analytics override path.'
